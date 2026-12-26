@@ -1,0 +1,285 @@
+=== M1: DATA QUALITY DEEP DIVE ===
+Duplicate breakdown:
+                     dup_type  distinct_order_ids_affected  excess_rows_removed
+          Exact duplicate row                         1133               1133.0
+   City spelling variant only                         1022               1022.0
+  UTC/IST source variant only                          775                775.0
+City + UTC/IST source variant                          772                772.0
+
+UTC -> IST conversion impact:
+ true_night_since_launch  naive_night_since_launch  true_night_was_utc  missed_by_naive  false_pos_in_naive  date_shifted_all_16w
+                   29343                     23876                8769             8769                3302                  8769
+
+Refund timestamp (+6h) shift impact:
+ total_refunds_16w  night_refunds_by_order_ts  night_refunds_by_refund_ts  night_orders_refunded_in_day  day_orders_refunded_at_night
+             10005                       1357                        1485                          1357                          1459
+
+Total raw rows with non-canonical city spelling: 102359
+  city_raw      city  raw_rows  non_canonical_rows
+ Bengaluru Bengaluru     80300                 0.0
+bengaluru  Bengaluru     11624             11624.0
+ Bangalore Bengaluru     11578             11578.0
+       BLR Bengaluru     11501             11501.0
+  Gurugram  Gurugram     42640                 0.0
+   Gurgaon  Gurugram      9228              9228.0
+  gurugram  Gurugram      9088              9088.0
+ Hyderabad Hyderabad     42111                 0.0
+hyderabad  Hyderabad      9041              9041.0
+       Hyd Hyderabad      9035              9035.0
+    Mumbai    Mumbai     72839                 0.0
+    Bombay    Mumbai     15687             15687.0
+    mumbai    Mumbai     15577             15577.0
+
+Referential & sanity checks:
+ zero_gmv  neg_delivered_money  null_deliv_min  nonpos_deliv_min  orphan_cust  orphan_store  orphan_rider  orphan_exp  pre_launch_night_orders  non_enabled_night_orders
+        0                    0               0                 0            0             0             0           0                        0                         0
+
+=== M2: UNIT ECONOMICS ===
+
+By Hour Band (Since Launch):
+           hour_band  min_hr  orders  order_share_pct  avg_gmv  avg_discount  avg_delivery_fee  avg_net_rev  avg_rider_cost  avg_packaging_cost  avg_var_cm  avg_store_cost  avg_cm_spec  avg_cm_ref22  total_cm_spec  on_time_pct  refund_rate_pct
+       Night (00-04)       0   29343            16.89   475.08         10.84             11.58       113.71            58.0                 7.0       48.71           70.23       -21.52        -24.36     -631513.43        80.31             2.72
+     Morning (06-12)       6   30545            17.58   573.51         11.63             15.00       138.61            34.0                 7.0       97.61            0.00        97.61         95.25     2981613.32        66.46             1.88
+   Afternoon (12-18)      12   49634            28.57   577.25         11.72             15.00       139.42            34.0                 7.0       98.42            0.00        98.42         96.14     4884796.40        66.91             1.79
+Evening Peak (18-22)      18   49548            28.52   574.40         11.78             15.00       138.77            34.0                 7.0       97.77            0.00        97.77         95.53     4844531.53        66.11             1.78
+  Late Night (22-24)      22   14656             8.44   575.48         11.74             15.00       139.02            42.0                 7.0       90.02            0.00        90.02         87.68     1319372.51        67.34             1.85
+
+Night Unit Economics & Breakeven by City:
+     city  night_orders  store_nights  orders_per_store_night  avg_gmv  avg_discount  avg_delivery_fee  avg_net_rev  avg_var_cm  breakeven_orders_per_sn  avg_store_cost  avg_cm_spec  total_cm_spec  on_time_pct  refund_rate_pct
+Bengaluru         10070           224                   44.96   477.32         10.74             11.75       114.39       49.39                    46.57           51.16        -1.77      -17815.72        80.26             2.78
+   Mumbai          8973           224                   40.06   472.94         10.77             11.33       113.01       48.01                    47.91           57.42        -9.41      -84421.58        80.73             2.82
+ Gurugram          5239           224                   23.39   471.39         10.92             11.38       112.68       47.68                    48.23           98.34       -50.65     -265379.95        79.92             2.73
+Hyderabad          5061           224                   22.59   478.21         11.08             11.89       114.65       49.65                    46.32          101.80       -52.14     -263896.17        80.08             2.40
+
+Night Variable CM by City x Experiment Group:
+     city experiment_group  night_orders  avg_gmv  avg_discount  avg_delivery_fee  avg_net_rev  avg_var_cm  breakeven_orders_per_sn  implied_cm_if_100pct_rollout
+Bengaluru          control          4731   473.65         10.78              25.0       126.83       61.83                    37.20                          7.38
+Bengaluru    free_delivery          5339   480.58         10.71               0.0       103.37       38.37                    59.94                         -9.88
+ Gurugram          control          2385   470.52         11.07              25.0       126.08       61.08                    37.66                        -46.93
+ Gurugram    free_delivery          2854   472.12         10.79               0.0       101.49       36.49                    63.03                        -53.77
+Hyderabad          control          2406   480.80         11.36              25.0       128.28       63.28                    36.35                        -43.79
+Hyderabad    free_delivery          2655   475.86         10.82               0.0       102.31       37.31                    61.65                        -59.71
+   Mumbai          control          4067   474.24         10.91              25.0       126.93       61.93                    37.14                         -1.41
+   Mumbai    free_delivery          4906   471.86         10.66               0.0       101.47       36.47                    63.07                        -16.04
+
+Store-level Night Performance (16 stores):
+store_id      city  night_orders  orders_per_sn  var_cm_per_order  cm_per_order  total_cm
+  SBEN01 Bengaluru          2588          46.21             50.01          0.25    636.62
+  SBEN03 Bengaluru          2471          44.13             49.84         -2.28  -5644.12
+  SBEN00 Bengaluru          2517          44.95             48.81         -2.36  -5952.62
+  SBEN02 Bengaluru          2494          44.54             48.90         -2.75  -6855.60
+  SMUM02    Mumbai          2311          41.27             49.44         -6.29 -14538.25
+  SMUM01    Mumbai          2248          40.14             47.51         -9.78 -21989.74
+  SMUM00    Mumbai          2169          38.73             49.32        -10.07 -21832.70
+  SMUM03    Mumbai          2245          40.09             45.76        -11.61 -26060.90
+  SHYD03 Hyderabad          1298          23.18             50.70        -48.53 -62991.95
+  SGUR02  Gurugram          1308          23.36             49.36        -49.11 -64234.84
+  SGUR03  Gurugram          1322          23.61             47.28        -50.14 -66291.66
+  SGUR01  Gurugram          1340          23.93             45.79        -50.33 -67436.82
+  SHYD01 Hyderabad          1263          22.55             49.67        -52.31 -66070.15
+  SGUR00  Gurugram          1269          22.66             48.37        -53.13 -67416.63
+  SHYD00 Hyderabad          1260          22.50             48.40        -53.82 -67813.49
+  SHYD02 Hyderabad          1240          22.14             49.82        -54.05 -67020.58
+
+Weekly Night Economics (Weeks 9-16):
+ week_num week_start  night_orders  orders_per_sn  avg_gmv  var_cm_per_order  store_cost_per_order  cm_per_order  total_cm  on_time_pct
+        9 2026-09-28          3946          35.23   468.94             46.32                 65.28        -18.96 -74807.40        80.77
+       10 2026-10-05          3766          33.63   480.76             49.31                 68.40        -19.09 -71907.15        80.03
+       11 2026-10-12          3791          33.85   473.86             48.53                 67.95        -19.42 -73619.05        80.32
+       12 2026-10-19          3560          31.79   473.79             48.54                 72.36        -23.82 -84807.77        80.42
+       13 2026-10-26          3538          31.59   475.65             49.09                 72.81        -23.72 -83929.25        80.55
+       14 2026-11-02          3637          32.47   477.81             49.42                 70.83        -21.40 -77843.32        80.51
+       15 2026-11-09          3567          31.85   472.87             48.62                 72.22        -23.60 -84179.62        79.93
+       16 2026-11-16          3538          31.59   477.31             50.08                 72.81        -22.73 -80419.86        79.93
+
+City x Week Night CM/Order:
+city      Bengaluru  Gurugram  Hyderabad  Mumbai
+week_num                                        
+9              2.80    -55.43     -47.08   -8.43
+10             1.02    -43.57     -48.15  -10.69
+11             0.64    -44.57     -50.45   -9.53
+12            -2.55    -52.80     -57.41  -11.27
+13            -5.28    -53.53     -51.50  -11.28
+14            -3.51    -51.58     -50.27   -7.23
+15            -7.82    -48.58     -53.61   -8.52
+16            -0.67    -56.32     -60.16   -8.59
+
+Promo Codes (Night, Since Launch):
+promo_code  night_orders  avg_gmv  avg_discount  avg_dfee  avg_var_cm
+      NONE         24026   475.68          0.00     11.56       51.21
+   NIGHT15          5317   472.33         59.82     11.66       37.41
+
+Promo Codes (Day, Since Launch):
+promo_code  day_orders  avg_gmv  avg_discount  avg_dfee  avg_var_cm
+      NONE      118551   575.46          0.00      15.0       99.79
+    SAVE15       25832   574.57         65.54      15.0       85.18
+
+=== M4: EXPERIMENT READOUT ===
+SRM Check: free_delivery=21098 (50.23%), control=20902 (49.77%), chi2=0.9147, p=0.3389
+City Balance Chi2=2.4062, p=0.4925
+experiment_group  control  free_delivery
+city                                    
+Bengaluru            7119           7255
+Gurugram             3798           3729
+Hyderabad            3731           3727
+Mumbai               6254           6387
+
+Pre-launch Covariate Balance:
+                      metric  treat_mean  ctrl_mean  abs_diff    ci_lo   ci_hi  rel_lift_pct  t_stat  p_value  sig_5pct
+     Tenure (days at launch)    253.6172   256.5688   -2.9516  -5.1614 -0.7419         -1.15  -2.618 0.008847      True
+      Pre-launch orders/user      3.4076     3.4141   -0.0065  -0.0648  0.0517         -0.19  -0.220 0.825681     False
+   Pre-launch GMV/user (INR)   1961.7794  1972.9106  -11.1312 -46.1879 23.9255         -0.56  -0.622 0.533723     False
+Pre-launch var CM/user (INR)    331.3982   333.5692   -2.1710  -8.2573  3.9153         -0.65  -0.699 0.484471     False
+
+Experiment Compliance (Night orders delivery_fee):
+experiment_group  delivery_fee     n
+         control          25.0 13589
+   free_delivery           0.0 15754
+
+Experiment Results (User-level ITT):
+                               metric  treat_mean  ctrl_mean  abs_diff    ci_lo    ci_hi  rel_lift_pct  t_stat      p_value  sig_5pct
+            Night conversion rate (%)     21.5281    21.1750    0.3531  -0.4307   1.1369          1.67   0.883 3.772780e-01     False
+         Night orders / assigned user      0.7467     0.6501    0.0966   0.0670   0.1262         14.85   6.391 1.660975e-10      True
+           Night orders / night buyer      3.4685     3.0703    0.3982   0.3291   0.4674         12.97  11.296 2.171146e-29      True
+Night repeat rate (% of night buyers)     88.1110    83.2580    4.8529   3.4051   6.3008          5.83   6.569 5.338451e-11      True
+      Night GMV / assigned user (INR)    355.0855   308.5141   46.5714  32.0307  61.1121         15.10   6.278 3.473285e-10      True
+  Night net GMV / assigned user (INR)    345.4810   300.0765   45.4045  31.2225  59.5865         15.13   6.275 3.529784e-10      True
+   Night var CM / assigned user (INR)     27.8211    40.2984  -12.4774 -14.1554 -10.7993        -30.96 -14.574 5.502784e-48      True
+      Night var CM ref22 / user (INR)     25.7081    38.4422  -12.7341 -14.3469 -11.1214        -33.13 -15.476 7.309177e-54      True
+           Day orders / assigned user      3.4539     3.4213    0.0326  -0.0260   0.0912          0.95   1.091 2.751700e-01     False
+        Day GMV / assigned user (INR)   1991.3397  1963.9444   27.3953  -7.6889  62.4794          1.39   1.530 1.259114e-01     False
+     Day var CM / assigned user (INR)    336.5496   331.5372    5.0124  -1.0687  11.0934          1.51   1.616 1.061985e-01     False
+             Total post orders / user      4.2006     4.0714    0.1292   0.0635   0.1949          3.17   3.856 1.154837e-04      True
+       Total post var CM / user (INR)    364.3706   371.8357   -7.4650 -13.7720  -1.1580         -2.01  -2.320 2.035254e-02      True
+
+Experiment Results (Order-level, customer-clustered SEs):
+                                   metric  treat_mean  ctrl_mean  abs_diff    ci_lo    ci_hi  rel_lift_pct  t_stat  p_value  sig_5pct
+   Night AOV - GMV/order (INR, clustered)    475.5359   474.5427    0.9932  -4.2068   6.1932          0.21   0.374 0.708133     False
+    Night discount/order (INR, clustered)     10.7251    10.9733   -0.2482  -0.7989   0.3026         -2.26  -0.883 0.377136     False
+      Night var CM/order (INR, clustered)     37.2584    61.9853  -24.7269 -25.8681 -23.5857        -39.89 -42.467 0.000000      True
+Night var CM ref22/order (INR, clustered)     34.4286    59.1301  -24.7014 -25.8623 -23.5406        -41.77 -41.706 0.000000      True
+   Night refund order rate (%, clustered)      4.6845     4.5552    0.1294  -0.3494   0.6081          2.84   0.530 0.596373     False
+              Night on-time % (clustered)     80.3605    80.2561    0.1045  -0.8094   1.0183          0.13   0.224 0.822742     False
+
+CUPED Check (theta=0.0042, variance reduction=0.01%):
+{'metric': 'Night orders/user (CUPED)', 'treat_mean': 0.7467, 'ctrl_mean': 0.6501, 'abs_diff': 0.0966, 'ci_lo': 0.067, 'ci_hi': 0.1262, 'rel_lift_pct': 14.86, 't_stat': 6.393, 'p_value': 1.6391025435462066e-10, 'sig_5pct': True}
+
+Incremental Night Variable CM (free_delivery vs scaled control): INR -263,247.90
+  - Free delivery total night var CM: INR 586,968.58
+  - Control night var CM (scaled to 21098): INR 850,216.48
+  - Fees waived on free_delivery orders: INR 393,850.00
+  - Total net GMV incremental (free vs scaled control): INR 957,943.43
+
+Week-by-Week Novelty Effect Check (Weeks 9-16):
+ week_num  t_orders  c_orders   t_opu   c_opu  lift_pct   ci_lo  ci_hi  p_value  t_cm_per_user  c_cm_per_user  cm_diff_per_user  cm_p_value  cm_lift_pct
+        9      2287      1659 0.10840 0.07937     36.57  0.0222 0.0358 0.000000           3.97           4.74             -0.77      0.0006       -16.20
+       10      2117      1649 0.10034 0.07889     27.19  0.0149 0.0280 0.000000           3.84           5.01             -1.18      0.0000       -23.48
+       11      2012      1779 0.09536 0.08511     12.05  0.0037 0.0169 0.002333           3.51           5.26             -1.76      0.0000       -33.36
+       12      1908      1652 0.09044 0.07904     14.42  0.0051 0.0177 0.000379           3.37           4.87             -1.50      0.0000       -30.80
+       13      1863      1675 0.08830 0.08014     10.19  0.0019 0.0145 0.011233           3.31           4.96             -1.65      0.0000       -33.25
+       14      1934      1703 0.09167 0.08148     12.51  0.0038 0.0166 0.001745           3.47           5.10             -1.63      0.0000       -31.92
+       15      1856      1711 0.08797 0.08186      7.47 -0.0003 0.0125 0.061954           3.22           5.05             -1.83      0.0000       -36.27
+       16      1777      1761 0.08423 0.08425     -0.03 -0.0063 0.0063 0.993956           3.14           5.31             -2.17      0.0000       -40.87
+
+Experiment Heterogeneity by City:
+     city  t_users  c_users  t_opu  c_opu  order_lift_pct  order_p  t_cm_u  c_cm_u  cm_diff_u  cm_p
+Bengaluru     7255     7119 0.7359 0.6646           10.74  0.00568   28.24   41.09   -12.8526   0.0
+   Mumbai     6387     6254 0.7681 0.6503           18.12  0.00002   28.01   40.27   -12.2649   0.0
+ Gurugram     3729     3798 0.7654 0.6280           21.88  0.00015   27.93   38.35   -10.4258   0.0
+Hyderabad     3727     3731 0.7124 0.6449           10.47  0.05577   26.58   40.81   -14.2273   0.0
+
+Night buyer frequency distribution:
+experiment_group  control  free_delivery
+bucket                                  
+1                     741            540
+2-3                  2159           1957
+4-6                  1385           1810
+7+                    141            235
+
+=== BONUS 1: DO NIGHT USERS ORDER MORE DURING THE DAY TOO? ===
+Night users (n=8968) vs Day-only users (n=33032):
+                      metric  treat_mean  ctrl_mean  abs_diff    ci_lo   ci_hi  rel_lift_pct  t_stat  p_value  sig_5pct
+     Day orders POST (naive)      3.4391     3.4373    0.0018  -0.0694  0.0731          0.05   0.050 0.960211     False
+   Day orders PRE (baseline)      3.4539     3.3991    0.0548  -0.0162  0.1258          1.61   1.513 0.130179     False
+DiD: Day orders (POST - PRE)     -0.0148     0.0382   -0.0530  -0.1141  0.0081       -138.85  -1.701 0.088898     False
+   Day GMV POST (INR, naive)   1976.5447  1978.0213   -1.4766 -44.0750 41.1218         -0.07  -0.068 0.945835     False
+ Day GMV PRE (INR, baseline)   1991.0789  1960.8684   30.2105 -12.3464 72.7674          1.54   1.391 0.164133     False
+   DiD: Day GMV (POST - PRE)    -14.5342    17.1529  -31.6871 -70.5706  7.1965       -184.73  -1.597 0.110233     False
+
+Stratified by pre-launch day orders (selection check!):
+                          users  pre_mean  post_day_mean  delta_mean
+pre_bucket is_night_user                                            
+0          0               4563     0.000          1.279       1.279
+           1               1193     0.000          1.212       1.212
+1-2        0              11166     1.481          2.213       0.732
+           1               2998     1.497          2.201       0.704
+3-4        0               7981     3.435          3.467       0.032
+           1               2183     3.437          3.431      -0.006
+5-6        0               4593     5.423          4.700      -0.723
+           1               1279     5.444          4.747      -0.697
+7+         0               4729     9.181          7.134      -2.047
+           1               1315     9.141          7.023      -2.118
+
+Causal spillover check (free_delivery vs control on DAY orders):
+{'metric': 'Day orders POST (free vs ctrl)', 'treat_mean': 3.4539, 'ctrl_mean': 3.4213, 'abs_diff': 0.0326, 'ci_lo': -0.026, 'ci_hi': 0.0912, 'rel_lift_pct': 0.95, 't_stat': 1.091, 'p_value': 0.2751700305902761, 'sig_5pct': False}
+{'metric': 'DiD Day orders (free vs ctrl)', 'treat_mean': 0.0464, 'ctrl_mean': 0.0072, 'abs_diff': 0.0392, 'ci_lo': -0.0109, 'ci_hi': 0.0893, 'rel_lift_pct': 545.94, 't_stat': 1.533, 'p_value': 0.12516505201197392, 'sig_5pct': False}
+
+Night adoption rate by pre-launch order bucket:
+            users  night_adoption_pct  avg_night_orders
+pre_bucket                                             
+0            5756               20.73             0.690
+1-2         14164               21.17             0.683
+3-4         10164               21.48             0.710
+5-6          5872               21.78             0.708
+7+           6044               21.76             0.717
+
+=== BONUS 2: 4-WEEK NIGHT DEMAND FORECAST ===
+Holdout Backtest (W15-W16) & 4-Week Forecast (W17-W20):
+scope  week_num week_start  forecast_orders  pi80_lo  pi80_hi  pi95_lo  pi95_hi  orders_per_sn  bt_mape_pct  bt_rmse  daily_trend_per_week
+  ALL        17 2026-11-23             3544     3467     3620     3427     3660          31.64         3.12    20.27                 -7.27
+  ALL        18 2026-11-30             3540     3457     3622     3414     3666          31.61         3.12    20.27                 -7.27
+  ALL        19 2026-12-07             3538     3449     3626     3402     3673          31.59         3.12    20.27                 -7.27
+  ALL        20 2026-12-14             3536     3441     3631     3391     3681          31.57         3.12    20.27                 -7.27
+
+City Forecasts (W17-W20):
+    scope  week_num week_start  forecast_orders  pi80_lo  pi80_hi  pi95_lo  pi95_hi  orders_per_sn  bt_mape_pct  bt_rmse  daily_trend_per_week
+Bengaluru        17 2026-11-23             1192     1148     1237     1124     1261          42.58         6.05    12.01                 -3.40
+Bengaluru        18 2026-11-30             1189     1141     1238     1115     1263          42.47         6.05    12.01                 -3.40
+Bengaluru        19 2026-12-07             1187     1135     1239     1108     1267          42.40         6.05    12.01                 -3.40
+Bengaluru        20 2026-12-14             1186     1130     1241     1101     1271          42.34         6.05    12.01                 -3.40
+   Mumbai        17 2026-11-23             1101     1060     1142     1038     1164          39.32        10.52    19.72                 -1.52
+   Mumbai        18 2026-11-30             1101     1056     1146     1033     1169          39.32        10.52    19.72                 -1.52
+   Mumbai        19 2026-12-07             1101     1053     1149     1027     1174          39.32        10.52    19.72                 -1.52
+   Mumbai        20 2026-12-14             1101     1050     1152     1022     1180          39.32        10.52    19.72                 -1.52
+ Gurugram        17 2026-11-23              633      610      657      597      669          22.61         7.82     8.75                 -0.64
+ Gurugram        18 2026-11-30              632      606      657      593      671          22.56         7.82     8.75                 -0.64
+ Gurugram        19 2026-12-07              631      604      659      590      673          22.55         7.82     8.75                 -0.64
+ Gurugram        20 2026-12-14              631      602      660      587      676          22.55         7.82     8.75                 -0.64
+Hyderabad        17 2026-11-23              600      569      631      552      647          21.42         7.21     7.24                 -1.71
+Hyderabad        18 2026-11-30              598      564      631      547      649          21.35         7.21     7.24                 -1.71
+Hyderabad        19 2026-12-07              596      560      632      541      651          21.30         7.21     7.24                 -1.71
+Hyderabad        20 2026-12-14              595      557      634      537      654          21.26         7.21     7.24                 -1.71
+
+Historical Weekly Night Orders (W9-W16):
+city      Bengaluru  Gurugram  Hyderabad  Mumbai  TOTAL
+week_num                                               
+9              1387       642        697    1220   3946
+10             1302       687        649    1128   3766
+11             1316       686        656    1133   3791
+12             1221       657        608    1074   3560
+13             1230       632        614    1062   3538
+14             1217       654        629    1137   3637
+15             1174       662        623    1108   3567
+16             1223       619        585    1111   3538
+
+Night Orders by Day of Week (ISO):
+ iso_dow day_name  night_orders  avg_per_night
+       1      Mon          4134          516.8
+       2      Tue          4240          530.0
+       3      Wed          4308          538.5
+       4      Thu          4076          509.5
+       5      Fri          4210          526.3
+       6      Sat          4166          520.8
+       7      Sun          4209          526.1
+
+Saved analysis_summary.json successfully!
